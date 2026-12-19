@@ -1,5 +1,5 @@
 import { normalizeStamps } from './rewards';
-import type { OwnedCard, Progress, Settings, Snapshot } from './snapshot';
+import { trimSeen, type OwnedCard, type Progress, type Settings, type Snapshot } from './snapshot';
 
 // 2 か所にある記録 (たとえば、この端末と Firestore) を 1 つに合わせる。
 // どの関数も、同じものを 2 回合わせても変わらず、a と b を入れかえても同じ結果になる。
@@ -35,6 +35,13 @@ export function mergeSpent(a: Record<string, number>, b: Record<string, number>)
   return out;
 }
 
+/** 答えた問題: 問題ごとに、新しいほう。そのあと上限まで切りつめる */
+export function mergeSeen(a: Record<string, number>, b: Record<string, number>): Record<string, number> {
+  const out: Record<string, number> = { ...a };
+  for (const [id, at] of Object.entries(b)) out[id] = Math.max(at, out[id] ?? 0);
+  return trimSeen(out);
+}
+
 /** 学年と音: あとから変えたほう */
 function mergeSettings(a: Settings, b: Settings): Settings {
   const [newer, older] =
@@ -67,6 +74,7 @@ export function mergeSnapshots(a: Snapshot, b: Snapshot): Snapshot {
     spent: mergeSpent(a.spent, b.spent),
     settings: mergeSettings(a.settings, b.settings),
     progress,
+    seen: mergeSeen(a.seen ?? {}, b.seen ?? {}),
   };
 }
 

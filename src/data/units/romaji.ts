@@ -1,6 +1,7 @@
 import type { Question } from '../../core/types';
+import { withMore, type Draft } from './helpers';
 
-export const questions: Question[] = [
+const base: Question[] = [
   {
     id: "romaji-001",
     g: 3,
@@ -431,3 +432,160 @@ export const questions: Question[] = [
     extra: ["nyo"],
   },
 ];
+
+// ---- 追加の問題 ----
+// 言葉の 一覧から、ローマ字の 問題を 作る (訓令式と ヘボン式の 書き方は 下の 表で 決める)
+type G = Question['g'];
+type Sys = 'kunrei' | 'hepburn';
+
+const ROWS: Record<string, string[]> = {
+  '': ['あ', 'い', 'う', 'え', 'お'],
+  k: ['か', 'き', 'く', 'け', 'こ'],
+  s: ['さ', 'し', 'す', 'せ', 'そ'],
+  t: ['た', 'ち', 'つ', 'て', 'と'],
+  n: ['な', 'に', 'ぬ', 'ね', 'の'],
+  h: ['は', 'ひ', 'ふ', 'へ', 'ほ'],
+  m: ['ま', 'み', 'む', 'め', 'も'],
+  y: ['や', '', 'ゆ', '', 'よ'],
+  r: ['ら', 'り', 'る', 'れ', 'ろ'],
+  w: ['わ', '', '', '', ''],
+  g: ['が', 'ぎ', 'ぐ', 'げ', 'ご'],
+  z: ['ざ', 'じ', 'ず', 'ぜ', 'ぞ'],
+  d: ['だ', 'ぢ', 'づ', 'で', 'ど'],
+  b: ['ば', 'び', 'ぶ', 'べ', 'ぼ'],
+  p: ['ぱ', 'ぴ', 'ぷ', 'ぺ', 'ぽ'],
+};
+const VOWELS = ['a', 'i', 'u', 'e', 'o'];
+const KANA = new Map<string, [string, number]>();
+for (const [c, row] of Object.entries(ROWS)) row.forEach((k, v) => k && KANA.set(k, [c, v]));
+const HEPBURN: Record<string, string> = { し: 'shi', ち: 'chi', つ: 'tsu', ふ: 'fu', じ: 'ji', ぢ: 'ji' };
+const KUNREI_D: Record<string, string> = { ぢ: 'zi', づ: 'zu' };
+const SMALL: Record<string, string> = { ゃ: 'a', ゅ: 'u', ょ: 'o' };
+
+/** ひらがなを 1 音ずつに 分ける (「きゃ」のような 音は 1 つ) */
+const units = (w: string): string[] => {
+  const out: string[] = [];
+  for (const ch of w) {
+    if (SMALL[ch] && out.length > 0) out[out.length - 1] += ch;
+    else out.push(ch);
+  }
+  return out;
+};
+
+function one(k: string, sys: Sys): string {
+  if (k.length === 2) {
+    const r = one(k[0], sys);
+    const v = SMALL[k[1]];
+    return sys === 'hepburn' && ['shi', 'chi', 'ji'].includes(r) ? r.slice(0, -1) + v : r.slice(0, -1) + 'y' + v;
+  }
+  if (sys === 'hepburn' && HEPBURN[k]) return HEPBURN[k];
+  if (KUNREI_D[k]) return KUNREI_D[k];
+  const [c, v] = KANA.get(k)!;
+  return c + VOWELS[v];
+}
+
+/** 1 音ずつの ローマ字 (タイル) */
+function tiles(w: string, sys: Sys): string[] {
+  const us = units(w);
+  const out: string[] = [];
+  for (let i = us.length - 1; i >= 0; i--) {
+    const next = out[0] ?? '';
+    if (us[i] === 'っ') out.unshift(sys === 'hepburn' && next.startsWith('ch') ? 't' : next[0]);
+    else if (us[i] === 'ん') out.unshift(/^[aiueoy]/.test(next) ? "n'" : 'n');
+    else out.unshift(one(us[i], sys));
+  }
+  return out;
+}
+const roma = (w: string, sys: Sys) => tiles(w, sys).join('');
+
+/** 1 音だけ 母音を かえた、まちがいの 言葉 (n 番目の 音を かえる) */
+const SWAP = [4, 3, 4, 1, 2]; // a→o, i→e, u→o, e→i, o→u
+function mutate(w: string, n: number): string {
+  const us = units(w);
+  /** 母音を かえた 音 (かえられない 音なら null) */
+  const swap = (u: string): string | null => {
+    if (u.length === 2 && SMALL[u[1]]) return u[0] + ({ ゃ: 'ょ', ゅ: 'ょ', ょ: 'ゅ' } as Record<string, string>)[u[1]];
+    const hit = u.length === 1 ? KANA.get(u) : undefined;
+    if (!hit) return null;
+    const [c, v] = hit;
+    const nv = ROWS[c][SWAP[v]] ? SWAP[v] : [0, 2, 4].find((x) => x !== v && ROWS[c][x]);
+    return nv === undefined ? null : ROWS[c][nv];
+  };
+  const idx = us.map((u, i) => (swap(u) ? i : -1)).filter((i) => i >= 0);
+  const i = idx[n % idx.length];
+  us[i] = swap(us[i])!;
+  return us.join('');
+}
+
+function notes(w: string, sys: Sys): string {
+  const out: string[] = [];
+  if (w.includes('っ')) out.push('小さい「っ」は、つぎの 字を 重ねて 書きます。');
+  if (tiles(w, sys).includes("n'")) out.push('「ん」の あとに a・i・u・e・o や y が くる ときは、n\' と 書いて 区切ります。');
+  if (roma(w, 'kunrei') !== roma(w, 'hepburn')) out.push(sys === 'hepburn' ? `訓令式では ${roma(w, 'kunrei')} と 書きます。` : `ヘボン式では ${roma(w, 'hepburn')} と 書きます。`);
+  return out.join('');
+}
+const SYS_NAME: Record<Sys, string> = { kunrei: '訓令式', hepburn: 'ヘボン式' };
+
+function read(g: G, w: string, sys: Sys, i: number): Draft {
+  const r = roma(w, sys);
+  const pairs = units(w)
+    .filter((u) => u !== 'っ')
+    .map((u) => (u === 'ん' ? 'n は「ん」' : `${one(u, sys)} は「${u}」`))
+    .filter((x, k, all) => all.indexOf(x) === k);
+  return {
+    g,
+    kind: 'choice',
+    prompt: g === 3 ? 'ローマ字を 読もう。ひらがなで 書くと どれ？' : `${SYS_NAME[sys]}の ローマ字を 読もう。ひらがなで 書くと どれ？`,
+    text: r,
+    options: [...new Set([w, mutate(w, i), mutate(w, i + 1), mutate(w, i + 2)])].slice(0, 3),
+    explain: `${pairs.join('、')}です。${w.includes('っ') ? '同じ 字が 二つ つづくと、小さい「っ」に なります。' : ''}`,
+  };
+}
+
+function write(g: G, w: string, sys: Sys, i: number): Draft {
+  const r = roma(w, sys);
+  const other = sys === 'hepburn' ? roma(w, 'kunrei') : roma(w, 'hepburn');
+  const wrong = [other, roma(mutate(w, i), sys), roma(mutate(w, i + 1), sys)];
+  return {
+    g,
+    kind: 'choice',
+    prompt: g === 3 ? 'ひらがなを ローマ字で 書くと どれ？' : `${SYS_NAME[sys]}で 書くと どれ？`,
+    text: w,
+    options: [...new Set([r, ...wrong.filter((x) => x !== r)])].slice(0, 3),
+    explain: `${r} と 書きます。${notes(w, sys)}`,
+  };
+}
+
+function order(g: G, w: string, sys: Sys, i: number): Draft {
+  const t = tiles(w, sys);
+  const other = tiles(w, sys === 'hepburn' ? 'kunrei' : 'hepburn').filter((x) => !t.includes(x));
+  const extra = other.length > 0 ? other : tiles(mutate(w, i), sys).filter((x) => !t.includes(x)).slice(0, 1);
+  return {
+    g,
+    kind: 'order',
+    prompt: g === 3 ? 'ローマ字で 書こう。タイルを ならべてね。' : `${SYS_NAME[sys]}で 書こう。タイルを ならべてね。`,
+    text: w,
+    tiles: t,
+    extra,
+    joiner: '',
+    explain: `${t.join('')} と 書きます。${notes(w, sys)}`,
+  };
+}
+
+// 3年: 訓令式と ヘボン式で 書き方が 同じ 言葉
+const G3 = ['さかな', 'もぐら', 'にわとり', 'なみだ', 'たぬき', 'やね', 'はなび', 'からす', 'こども', 'ほたる', 'まくら', 'おにぎり', 'ねずみ', 'きもの', 'たけのこ', 'ひまわり', 'だんご', 'みどり', 'ゆかた', 'かえる', 'いるか', 'いっぽん', 'りんご', 'けむり', 'あさがお', 'はっぱ', 'なまえ', 'こんや', 'せんえん', 'げんき', 'おんがく', 'ぎんいろ'];
+// 4年: 訓令式と ヘボン式で 書き方が ちがう 言葉
+const G4 = ['しお', 'しか', 'つき', 'ふく', 'じてん', 'しゃもじ', 'つばめ', 'かじ', 'きしゃ', 'おちゃ', 'じしん', 'しっぽ', 'まっち', 'ふたつ', 'つなみ', 'ちくわ', 'じゃがいも', 'ちゃわん', 'しゅくだい', 'しょくじ', 'ちょきん', 'ひふ', 'なつ', 'くつ', 'ちかてつ', 'ふしぎ'];
+
+const added: Draft[] = [
+  ...G3.flatMap((w, i) => [read(3, w, 'kunrei', i), i % 2 === 0 ? write(3, w, 'kunrei', i) : order(3, w, 'kunrei', i)]),
+  ...G4.flatMap((w, i) =>
+    i % 3 === 0
+      ? [write(4, w, 'hepburn', i), order(4, w, 'kunrei', i)]
+      : i % 3 === 1
+        ? [write(4, w, 'hepburn', i), read(4, w, 'hepburn', i)]
+        : [write(4, w, 'kunrei', i), order(4, w, 'hepburn', i)],
+  ),
+];
+
+export const questions: Question[] = withMore('romaji', base, added);

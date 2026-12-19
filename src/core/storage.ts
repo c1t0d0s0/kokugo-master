@@ -1,5 +1,5 @@
 import { clearsPoints, earnedPoints, normalizeStamps, rewardFor, type StampReward } from './rewards';
-import { emptySnapshot, isGrade, type OwnedCard, type Progress, type Snapshot } from './snapshot';
+import { emptySnapshot, isGrade, trimSeen, type OwnedCard, type Progress, type Snapshot } from './snapshot';
 import type { Grade } from './types';
 
 export type { OwnedCard, Progress } from './snapshot';
@@ -142,6 +142,22 @@ export function pruneOldProgress(today: string): void {
   }
 }
 
+// ---- 答えた問題 ----
+
+/** 答えた問題と、さいごに答えた時刻 */
+export function getSeen(): Record<string, number> {
+  const saved = read<Record<string, unknown>>('seen');
+  return saved && typeof saved === 'object' ? trimSeen(saved) : {};
+}
+
+/** 問題を答えたことを記録する */
+export function markSeen(ids: readonly string[], at: number = Date.now()): void {
+  if (ids.length === 0) return;
+  const seen = getSeen();
+  for (const id of ids) seen[id] = Math.max(at, seen[id] ?? 0);
+  write('seen', trimSeen(seen));
+}
+
 // ---- スタンプ・ポイント・カード ----
 
 /** 今日のチャレンジを終えた日の一覧 */
@@ -236,6 +252,7 @@ export function exportSnapshot(): Snapshot {
   s.clears = getClears().slice().sort();
   s.cards = getCards();
   s.spent = getSpent();
+  s.seen = getSeen();
   const sound = read<boolean>('sound');
   const at = read<number>('settings-at');
   s.settings = { grade: getGrade(), sound: typeof sound === 'boolean' ? sound : null, at: typeof at === 'number' ? at : 0 };
@@ -259,6 +276,7 @@ export function importSnapshot(s: Snapshot, opts: { keepProgress?: boolean } = {
     write('clears', s.clears);
     write('cards', s.cards);
     write('spent', s.spent);
+    write('seen', trimSeen(s.seen ?? {}));
     if (s.settings.grade) write('grade', s.settings.grade);
     if (s.settings.sound !== null) write('sound', s.settings.sound);
     write('settings-at', s.settings.at);

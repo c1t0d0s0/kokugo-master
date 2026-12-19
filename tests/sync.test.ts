@@ -2,7 +2,8 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { Sync, type AuthPort, type Remote, type SyncHooks } from '../src/cloud/sync';
 import { addDays, jstDate } from '../src/core/date';
 import { dailyClearId, practiceClearId } from '../src/core/rewards';
-import { emptySnapshot, type Snapshot } from '../src/core/snapshot';
+import { mergeSnapshots } from '../src/core/merge';
+import { SEEN_LIMIT, emptySnapshot, fromAppDoc, toAppDoc, type Snapshot } from '../src/core/snapshot';
 import {
   addClear,
   addStamp,
@@ -13,7 +14,9 @@ import {
   getCards,
   getClears,
   getGrade,
+  getSeen,
   getStamps,
+  markSeen,
   loadProgress,
   onStorageChange,
   pruneOldClears,
@@ -386,5 +389,50 @@ describe('単元の練習のポイント', () => {
     addClear(practiceClearId(today, 'kanyoku', 10));
     expect(practiceEarned('kanyoku', today)).toBe(true);
     expect(practiceEarned('yoji', today)).toBe(false);
+  });
+});
+
+describe('答えた問題の記録', () => {
+  it('合わせるときは問題ごとに新しいほう。何度合わせても・順を変えても同じ', () => {
+    const x = { ...emptySnapshot(), seen: { a: 1, b: 5 } };
+    const y = { ...emptySnapshot(), seen: { b: 3, c: 2 } };
+    const xy = mergeSnapshots(x, y);
+    expect(xy.seen).toEqual({ a: 1, b: 5, c: 2 });
+    expect(mergeSnapshots(y, x)).toEqual(xy);
+    expect(mergeSnapshots(xy, xy)).toEqual(xy);
+  });
+
+  it('上限をこえたら古いものから捨てる', () => {
+    const seen: Record<string, number> = {};
+    for (let i = 0; i < SEEN_LIMIT + 10; i++) seen[`q${i}`] = i + 1;
+    const merged = mergeSnapshots({ ...emptySnapshot(), seen }, emptySnapshot()).seen;
+    expect(Object.keys(merged)).toHaveLength(SEEN_LIMIT);
+    expect(merged.q0).toBeUndefined();
+    expect(merged[`q${SEEN_LIMIT + 9}`]).toBe(SEEN_LIMIT + 10);
+  });
+
+  it('Firestore の形に出し入れしてもかわらない。前の形 (seen なし) も読める', () => {
+    const s = { ...emptySnapshot(), seen: { 'yoji-001': 123 } };
+    expect(fromAppDoc(toAppDoc(s, 1)).seen).toEqual({ 'yoji-001': 123 });
+    const { seen: _, ...old } = toAppDoc(s, 1);
+    expect(fromAppDoc(old).seen).toEqual({});
+  });
+
+  it('端末 A で答えた問題が、端末 B にも記録される', async () => {
+    await a.sync.signIn();
+    await a.sync.flush();
+    markSeen(['yoji-001'], 1000);
+    markSeen(['yoji-002'], 2000);
+    await a.sync.flush();
+    expect(cloud.data.get('alice')!.seen).toEqual({ 'yoji-001': 1000, 'yoji-002': 2000 });
+
+    const b = makeDevice(cloud);
+    use(b);
+    b.sync.start();
+    b.auth.resolve(null);
+    await b.sync.flush();
+    await b.sync.signIn();
+    await b.sync.flush();
+    expect(getSeen()).toEqual({ 'yoji-001': 1000, 'yoji-002': 2000 });
   });
 });

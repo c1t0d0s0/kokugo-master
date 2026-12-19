@@ -31,9 +31,12 @@ describe('今日のチャレンジ', () => {
   });
 
   it('1 か月の間に、同じ問題が何度も出すぎない', () => {
-    const count = new Map<string, number>();
-    for (let i = 0; i < 30; i++) for (const it of buildDaily(UNITS, addDays('2026-11-01', i), 3)) count.set(it.q.id, (count.get(it.q.id) ?? 0) + 1);
-    expect(Math.max(...count.values())).toBeLessThanOrEqual(5);
+    // 1 年生は問題の数が少ないので、少しゆるめる
+    for (const g of GRADES) {
+      const count = new Map<string, number>();
+      for (let i = 0; i < 30; i++) for (const it of buildDaily(UNITS, addDays('2026-11-01', i), g)) count.set(it.q.id, (count.get(it.q.id) ?? 0) + 1);
+      expect(Math.max(...count.values()), `${g} 年生`).toBeLessThanOrEqual(g === 1 ? 5 : 3);
+    }
   });
 });
 
@@ -44,6 +47,37 @@ describe('練習', () => {
         const items = buildPractice(unit, g);
         expect(items.length).toBe(Math.min(10, unit.questions.filter((q) => fitsGrade(q, g)).length));
         for (const it of items) expect(it.unit).toBe(unit);
+      }
+    }
+  });
+
+  it('まだ答えていない問題を先に出す。全部答えていたら古いものから', () => {
+    const unit = UNITS.find((u) => u.id === 'yoji')!;
+    const pool = unit.questions.filter((q) => fitsGrade(q, 5));
+    // 10 問をのこして、全部答えたことにする
+    const seen: Record<string, number> = {};
+    pool.slice(10).forEach((q, i) => (seen[q.id] = 1000 + i));
+    const fresh = new Set(pool.slice(0, 10).map((q) => q.id));
+    for (let i = 0; i < 20; i++) {
+      const ids = buildPractice(unit, 5, Math.random, seen).map((it) => it.q.id);
+      expect(new Set(ids).size).toBe(10);
+      for (const id of ids) expect(fresh.has(id), id).toBe(true);
+    }
+    // 全部答えていたら、いちばん古い 10 問
+    pool.forEach((q, i) => (seen[q.id] = 1000 + i));
+    const oldest = new Set(pool.slice(0, 10).map((q) => q.id));
+    for (const it of buildPractice(unit, 5, Math.random, seen)) expect(oldest.has(it.q.id)).toBe(true);
+  });
+
+  it('続けて練習しても、母集団を使い切るまで同じ問題は出ない', () => {
+    const unit = UNITS.find((u) => u.id === 'kanyoku')!;
+    const seen: Record<string, number> = {};
+    const all = new Set<string>();
+    for (let round = 0; round < 5; round++) {
+      for (const it of buildPractice(unit, 4, Math.random, seen)) {
+        expect(all.has(it.q.id)).toBe(false);
+        all.add(it.q.id);
+        seen[it.q.id] = 1000 + round;
       }
     }
   });

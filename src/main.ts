@@ -8,7 +8,9 @@ import {
   addStamp,
   applyGrade,
   getGrade,
+  getSeen,
   loadProgress,
+  markSeen,
   practiceEarned,
   saveProgress,
   unitClearId,
@@ -53,6 +55,8 @@ function startDaily(grade: Grade): () => void {
     title: TEXT.daily,
     results: progress.results,
     onAnswer: (results) => {
+      const q = items[results.length - 1]?.q;
+      if (q) markSeen([q.id]);
       if (before === null) saveProgress(id, { sig, results: [...results], done: false });
     },
     onFinish: async (results) => {
@@ -75,10 +79,14 @@ function startPractice(unitId: string, grade: Grade): () => void {
   let stop: (() => void) | null = null;
   const run = () => {
     stop?.();
-    const items = buildPractice(unit, grade);
+    const items = buildPractice(unit, grade, Math.random, getSeen());
     stop = renderQuiz(app, {
       items,
       title: `${TEXT.practiceTitle}：${unit.name}`,
+      onAnswer: (results) => {
+        const q = items[results.length - 1]?.q;
+        if (q) markSeen([q.id]);
+      },
       onFinish: async (results) => {
         const today = jstDate();
         const finished = results.length === items.length;

@@ -100,4 +100,30 @@ describe('問題データ', () => {
       expect(count, `${g} 年生の問題`).toBeGreaterThanOrEqual(40);
     }
   });
+
+  it('どの単元も 120 問以上ある', () => {
+    for (const u of UNITS) expect(u.questions.length, u.id).toBeGreaterThanOrEqual(120);
+  });
+
+  it('出題のある学年では、1 単元に 40 問以上あり、練習を 4 回続けても同じ問題が出ない', () => {
+    for (const u of UNITS) {
+      for (const g of GRADES) {
+        const n = u.questions.filter((q) => fitsGrade(q, g)).length;
+        if (n > 0) expect(n, `${u.id} ${g} 年生`).toBeGreaterThanOrEqual(40);
+      }
+    }
+  });
+
+  it('同じ単元の中に、同じ問いと答えの問題がない', () => {
+    for (const u of UNITS) {
+      const seen = new Map<string, string>();
+      for (const q of u.questions) {
+        const body = q.kind === 'pair' ? q.pairs : q.kind === 'order' ? q.tiles : q.kind === 'pick' ? q.parts : '';
+        const answer = q.kind === 'pick' ? q.answer : 'options' in q ? q.options[0] : '';
+        const key = JSON.stringify([q.prompt, 'text' in q ? q.text ?? '' : '', body, answer]);
+        expect(seen.get(key), `${q.id} と重なる`).toBeUndefined();
+        seen.set(key, q.id);
+      }
+    }
+  });
 });

@@ -38,12 +38,18 @@ export function buildDaily(units: readonly Unit[], date: string, grade: Grade): 
   return shuffle(items, rng);
 }
 
-/** 練習の 10 問。その単元の、その学年の問題からえらぶ (開くたびにちがう問題) */
-export function buildPractice(unit: Unit, grade: Grade, rng: Rng = Math.random): Item[] {
-  const qs = unit.questions.filter((q) => fitsGrade(q, grade));
-  return shuffle(qs, rng)
-    .slice(0, DAILY_COUNT)
-    .map((q) => ({ unit, q }));
+/**
+ * 練習の 10 問。その単元の、その学年の問題からえらぶ (開くたびにちがう問題)。
+ * seen (答えた問題とその時刻) をわたすと、まだ答えていない問題を先に、答えた問題は古いものから出す。
+ */
+export function buildPractice(unit: Unit, grade: Grade, rng: Rng = Math.random, seen: Readonly<Record<string, number>> = {}): Item[] {
+  const qs = shuffle(
+    unit.questions.filter((q) => fitsGrade(q, grade)),
+    rng,
+  );
+  // shuffle のあとに安定ソートするので、同じ時刻 (まだ答えていない問題どうしなど) の中ではばらばら
+  const picked = qs.sort((a, b) => (seen[a.id] ?? 0) - (seen[b.id] ?? 0)).slice(0, DAILY_COUNT);
+  return shuffle(picked, rng).map((q) => ({ unit, q }));
 }
 
 /** 出題の印 (保存した途中経過が、今の問題のものかを見分ける) */

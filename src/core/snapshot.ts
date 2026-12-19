@@ -37,10 +37,24 @@ export interface Snapshot {
   spent: Record<string, number>;
   settings: Settings;
   progress: Record<string, Progress>;
+  /** 答えた問題 (問題の id → さいごに答えた時刻ミリ秒)。練習で、最近答えた問題を後回しにするために使う */
+  seen: Record<string, number>;
 }
 
 export function emptySnapshot(): Snapshot {
-  return { stamps: [], clears: [], cards: [], spent: {}, settings: { grade: null, sound: null, at: 0 }, progress: {} };
+  return { stamps: [], clears: [], cards: [], spent: {}, settings: { grade: null, sound: null, at: 0 }, progress: {}, seen: {} };
+}
+
+/** 答えた問題の記録は、新しいほうからこの数まで残す */
+export const SEEN_LIMIT = 3000;
+
+/** 答えた問題の記録を、時刻の新しい順 (同じ時刻なら id 順) に SEEN_LIMIT 件まで残す。おかしな値は捨てる */
+export function trimSeen(seen: Record<string, unknown>): Record<string, number> {
+  const list = Object.entries(seen).filter((e): e is [string, number] => typeof e[1] === 'number' && Number.isFinite(e[1]) && e[1] > 0);
+  list.sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
+  const out: Record<string, number> = {};
+  for (const [id, at] of list.slice(0, SEEN_LIMIT)) out[id] = at;
+  return out;
 }
 
 /** 記録が 1 つでもあるか (設定だけのときは「ない」とみなす) */
@@ -78,6 +92,8 @@ export interface AppDoc {
   inventory: Record<string, { paid: number }>;
   spent: Record<string, number>;
   settings: Record<string, unknown>;
+  /** 答えた問題 (問題の id → さいごに答えた時刻)。前の形の記録にはない */
+  seen?: Record<string, number>;
 }
 
 export interface ProgressDoc {
@@ -96,6 +112,7 @@ export function toAppDoc(s: Snapshot, now: number): AppDoc {
     inventory: Object.fromEntries(s.cards.map((c) => [c.id, { paid: c.paid }])),
     spent: s.spent,
     settings: { grade: s.settings.grade, sound: s.settings.sound, at: s.settings.at },
+    seen: s.seen,
   };
 }
 
@@ -119,6 +136,7 @@ export function fromAppDoc(doc: Partial<AppDoc> | null | undefined): Snapshot {
     sound: typeof st.sound === 'boolean' ? st.sound : null,
     at: typeof st.at === 'number' ? st.at : 0,
   };
+  s.seen = trimSeen(doc.seen && typeof doc.seen === 'object' ? doc.seen : {});
   return s;
 }
 
